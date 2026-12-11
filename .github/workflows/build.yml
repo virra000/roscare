@@ -1,0 +1,92 @@
+name: 2 - Build dan tanda tangan APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      merge_splits:
+        description: "Gabungkan semua split menjadi 1 APK (percobaan)"
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Unduh alat
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p tools
+          gh release download --repo iBotPeaches/Apktool --pattern 'apktool_*.jar' --dir tools --clobber
+          gh release download --repo REAndroid/APKEditor --pattern 'APKEditor-*.jar' --dir tools --clobber || echo "APKEditor tidak terunduh (hanya untuk opsi gabung split)"
+          ls -la tools
+
+      - name: Build ulang dari folder decoded
+        run: |
+          JAR=$(ls tools/apktool_*.jar | head -n 1)
+          if [ ! -d decoded ] || ! ls decoded | grep -q .; then
+            echo "Folder decoded/ kosong. Jalankan workflow '1 - Decode APK' dulu."
+            exit 1
+          fi
+          mkdir -p build/raw
+          for d in decoded/*/; do
+            name=$(basename "$d")
+            echo "== Build $name"
+            java -jar "$JAR" b "$d" -o "build/raw/$name.apk"
+          done
+
+      - name: Siapkan keystore
+        id: ks
+        run: |
+          mkdir -p signing
+          if [ -f signing/my.keystore ]; then
+            echo "Memakai signing/my.keystore milik kamu"
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+          else
+            keytool -genkeypair -keystore signing/my.keystore -storepass android -keypass android -alias key -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Clone, O=Clone, C=ID"
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Zipalign dan tanda tangan
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          mkdir -p build/aligned out/signed
+          for f in build/raw/*.apk; do
+            n=$(basename "$f")
+            "$BT/zipalign" -p -f 4 "$f" "build/aligned/$n"
+            "$BT/apksigner" sign --ks signing/my.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias key --out "out/signed/$n" "build/aligned/$n"
+          done
+          if [ "$(ls out/signed/*.apk | wc -l)" -gt 1 ]; then
+            (cd out/signed && zip -q ../semua-split.apks *.apk)
+          fi
+          ls -la out out/signed
+
+      - name: Gabungkan split menjadi 1 APK (opsional)
+        if: ${{ inputs.merge_splits }}
+        continue-on-error: true
+        run: |
+          EJAR=$(ls tools/APKEditor-*.jar | head -n 1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          mkdir -p build/merge_in build/merged
+          cp build/raw/*.apk build/merge_in/
+          java -jar "$EJAR" m -i build/merge_in -o build/merged/merged.apk
+          "$BT/zipalign" -p -f 4 build/merged/merged.apk build/merged/merged-aligned.apk
+          "$BT/apksigner" sign --ks signing/my.keystore --ks-pass pass:android --key-pass pass:android --ks-key-alias key --out out/gabungan-1-apk.apk build/merged/merged-aligned.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hasil-apk
+          path: out/
+
+      - uses: actions/upload-artifact@v4
+        if: steps.ks.outputs.generated == 'true'
+        with:
+          name: keystore-baru
+          path: signing/my.keystore
