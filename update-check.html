@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Cek Update</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: #05060c;
+    color: #f2f2f5;
+    font-family: -apple-system, Roboto, Arial, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .box { width: 86%; max-width: 360px; text-align: center; }
+  .spinner {
+    width: 36px; height: 36px; margin: 0 auto 18px;
+    border: 3px solid rgba(255,255,255,0.15);
+    border-top-color: #8b5cf6;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .status { font-size: 14px; color: #a0a0ad; }
+  .card {
+    display: none;
+    background: #111320;
+    border: 1px solid #22243a;
+    border-radius: 16px;
+    padding: 24px 20px;
+  }
+  .card h2 { margin: 0 0 8px; font-size: 18px; }
+  .card p { margin: 0 0 20px; font-size: 14px; color: #b7b7c2; line-height: 1.5; }
+  .btn {
+    display: block; width: 100%; box-sizing: border-box;
+    padding: 13px; margin-bottom: 10px;
+    border: none; border-radius: 10px;
+    font-size: 15px; font-weight: 600;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-primary { background: #8b5cf6; color: #fff; }
+  .btn-secondary { background: transparent; color: #9a9aa6; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div id="loading">
+      <div class="spinner"></div>
+      <div class="status" id="statusText">Memeriksa pembaruan&hellip;</div>
+    </div>
+    <div class="card" id="updateCard">
+      <h2 id="updateTitle">Update tersedia</h2>
+      <p id="updateDesc"></p>
+      <button class="btn btn-primary" id="btnUpdate">Update sekarang</button>
+      <button class="btn btn-secondary" id="btnLater">Nanti</button>
+    </div>
+  </div>
+
+<script>
+  var CURRENT_VERSION = "41.0.6";
+  var REPO = "virra000/roscare";
+  var API_URL = "https://api.github.com/repos/" + REPO + "/releases/latest";
+  var FAILSAFE_MS = 6000; // kalau API lambat/gagal, tetap lanjut ke app
+
+  function bridge() { return window.AndroidBridge; }
+
+  function proceedToApp() {
+    if (bridge() && bridge().proceed) { bridge().proceed(); }
+  }
+
+  function openUpdate(url) {
+    if (bridge() && bridge().openUpdate) { bridge().openUpdate(url); }
+  }
+
+  // Bandingkan versi dot-separated, misal "41.0.7" > "41.0.6"
+  function isNewer(remote, current) {
+    var a = remote.replace(/^v/i, "").split(".").map(Number);
+    var b = current.split(".").map(Number);
+    var len = Math.max(a.length, b.length);
+    for (var i = 0; i < len; i++) {
+      var x = a[i] || 0, y = b[i] || 0;
+      if (x > y) return true;
+      if (x < y) return false;
+    }
+    return false;
+  }
+
+  function showUpdateCard(remoteVersion, releaseUrl) {
+    document.getElementById("loading").style.display = "none";
+    document.getElementById("updateDesc").textContent =
+      "Versi " + remoteVersion + " sudah tersedia. Versi yang kamu pakai sekarang: " + CURRENT_VERSION + ".";
+    document.getElementById("updateCard").style.display = "block";
+    document.getElementById("btnUpdate").onclick = function () { openUpdate(releaseUrl); };
+    document.getElementById("btnLater").onclick = function () { proceedToApp(); };
+  }
+
+  var done = false;
+  var failsafeTimer = setTimeout(function () {
+    if (!done) { done = true; proceedToApp(); }
+  }, FAILSAFE_MS);
+
+  fetch(API_URL, { cache: "no-store" })
+    .then(function (res) {
+      if (!res.ok) throw new Error("status " + res.status);
+      return res.json();
+    })
+    .then(function (data) {
+      if (done) return;
+      var tag = (data.tag_name || "").trim();
+      var releaseUrl = data.html_url || ("https://github.com/" + REPO + "/releases/latest");
+      if (tag && isNewer(tag, CURRENT_VERSION)) {
+        clearTimeout(failsafeTimer);
+        done = true;
+        showUpdateCard(tag.replace(/^v/i, ""), releaseUrl);
+      } else {
+        clearTimeout(failsafeTimer);
+        done = true;
+        proceedToApp();
+      }
+    })
+    .catch(function () {
+      if (!done) { clearTimeout(failsafeTimer); done = true; proceedToApp(); }
+    });
+</script>
+</body>
+</html>
