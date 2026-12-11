@@ -24,12 +24,10 @@ jobs:
 
       - name: Gabung & ekstrak source.zip.part*
         run: |
-          shopt -s nullglob
-          if ! ls source.zip.part0001 >/dev/null 2>&1; then
-            echo "source.zip.part0001 tidak ditemukan di root repo"
-            exit 1
-          fi
-          cat source.zip.part[0-9][0-9][0-9][0-9] > source.zip
+          ls -l source.zip.part* || { echo "source.zip.part* tidak ditemukan di root repo"; exit 1; }
+          sha256sum source.zip.part*
+          cat source.zip.part0001 source.zip.part0002 source.zip.part0003 source.zip.part0004 > source.zip
+          ls -l source.zip
           echo "7aa2c492cefebc0e68015ff0a5df2f107cebf32df3ed63b8b8fa00dd2df2de12  source.zip" | sha256sum -c -
           unzip -o source.zip -d .
 
